@@ -1,0 +1,70 @@
+[
+  {
+    "id": "sigmarion-iii",
+    "name": "NTT DoCoMo Sigmarion III",
+    "shortName": "Sigmarion III",
+    "kind": "keyboard",
+    "system": "Windows CE .NET 4.1",
+    "processor": "Intel PXA255, 400 MHz",
+    "memory": "64 MB RAM",
+    "width": 800,
+    "height": 480,
+    "buildTool": "Grimace (ARM, CE 4.1)",
+    "emulator": "None found",
+    "icon": {
+      "lcd": "M5 3h14v8H5zM5 13h14v2H5z",
+      "body": "M3 1h18v1h1v11H2V2h1zM3 2v10h18V2zM2 15h20v1h1v5h-1v1H2v-1H1v-5h1zM2 16v5h20v-5zM8 19h8v1H8zM4 17h1v1h-1zM6 17h1v1h-1zM8 17h1v1h-1zM10 17h1v1h-1zM12 17h1v1h-1zM14 17h1v1h-1zM16 17h1v1h-1zM18 17h1v1h-1zM20 17h1v1h-1z"
+    }
+  },
+  {
+    "id": "hp-660lx",
+    "name": "HP 660LX",
+    "shortName": "660LX",
+    "kind": "keyboard",
+    "system": "Windows CE 2.0",
+    "processor": "Hitachi SH-3, 75 MHz",
+    "memory": "32 MB RAM",
+    "width": 640,
+    "height": 240,
+    "buildTool": "Grimace (SH-3, CE 2.0)",
+    "emulator": "CERF or sh3-emu, 660LX not tested",
+    "icon": {
+      "lcd": "M4 5h16v5H4zM3 12h4v1H3zM17 12h4v1h-4z",
+      "body": "M1 3h22v9H1zM2 4v7h20V4zM1 13h22v9H1zM2 14v7h20v-7zM8 19h8v1H8zM3 15h1v1h-1zM5 15h1v1h-1zM7 15h1v1h-1zM9 15h1v1h-1zM11 15h1v1h-1zM13 15h1v1h-1zM15 15h1v1h-1zM17 15h1v1h-1zM19 15h1v1h-1zM21 15h1v1h-1zM3 17h1v1h-1zM5 17h1v1h-1zM7 17h1v1h-1zM9 17h1v1h-1zM11 17h1v1h-1zM13 17h1v1h-1zM15 17h1v1h-1zM17 17h1v1h-1zM19 17h1v1h-1zM21 17h1v1h-1z"
+    }
+  },
+  {
+    "id": "tungsten-e2",
+    "name": "Palm Tungsten E2",
+    "shortName": "Tungsten E2",
+    "kind": "pda",
+    "system": "Palm OS Garnet 5.4",
+    "processor": "Intel XScale, 200 MHz",
+    "memory": "32 MB",
+    "width": 320,
+    "height": 320,
+    "buildTool": "prc-tools-remix",
+    "emulator": "CloudpilotEmu",
+    "icon": {
+      "lcd": "M8 3h8v8H8zM8 12h2v3H8zM11 12h2v3h-2zM14 12h2v3h-2z",
+      "body": "M7 1h10v1h1v20h-1v1H7v-1H6V2h1zM7 2v20h10V2zM11 16h2v1h1v2h-1v1h-2v-1h-1v-2h1zM8 17h1v2H8zM15 17h1v2h-1z"
+    }
+  },
+  {
+    "id": "axim-x50v",
+    "name": "Dell Axim X50V",
+    "shortName": "Axim X50V",
+    "kind": "pda",
+    "system": "Windows Mobile 2003 SE",
+    "processor": "Intel PXA270, 624 MHz",
+    "memory": "64 MB RAM",
+    "width": 480,
+    "height": 640,
+    "buildTool": "Grimace (ARM, CE 4.21)",
+    "emulator": "CERF",
+    "icon": {
+      "lcd": "M7 5h10v12H7z",
+      "body": "M6 1h12v1h1v20h-1v1H6v-1H5V2h1zM6 2v20h12V2zM10 18h4v3h-4zM11 19v1h2v-1zM7 19h2v1H7zM15 19h2v1h-2zM7 3h2v1H7z"
+    }
+  }
+]

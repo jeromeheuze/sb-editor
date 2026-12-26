@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>SB Editor</title>
+<link rel="stylesheet" href="renderer.css">
+</head>
+<body>
+<div class="book">
+  <aside class="files" aria-label="Project files">
+    <p class="brand"><img src="logo.svg" alt="" width="24" height="24">SB Editor</p>
+    <div id="project" hidden>
+      <div class="project-head">
+        <h1 id="project-name"></h1>
+        <button id="add-file" type="button">New file</button>
+      </div>
+      <div id="tree"></div>
+    </div>
+  </aside>
+
+  <main class="sheet">
+    <div id="tabs" class="open-files" role="tablist" aria-label="Open files"></div>
+    <div id="editor" hidden></div>
+    <section id="welcome" class="welcome">
+      <p class="jp" lang="ja">古い携帯端末に、第二の人生を。</p>
+      <div>
+        <h2 id="welcome-title">Make something for an old handheld.</h2>
+        <p id="welcome-text">Start a project, or open a folder you already have.</p>
+        <p class="actions" id="welcome-actions">
+          <button id="start-new" class="primary" type="button">New project</button>
+          <button id="start-open" type="button">Open folder</button>
+        </p>
+      </div>
+    </section>
+    <footer class="status">
+      <span id="status-file"></span>
+      <span id="status-ai" role="status"></span>
+      <span id="status-info"></span>
+    </footer>
+  </main>
+
+  <aside id="device" class="device" aria-label="Device" hidden></aside>
+  <nav id="device-tabs" class="device-tabs" aria-label="Devices"></nav>
+</div>
+
+<p id="message" class="message" role="alert" hidden></p>
+
+<dialog id="name-dialog" aria-labelledby="name-title">
+  <form method="dialog">
+    <h2 id="name-title"></h2>
+    <label for="name-input">Name</label>
+    <input id="name-input" autocomplete="off" spellcheck="false" required>
+    <p class="actions">
+      <button class="primary" value="ok" id="name-ok"></button>
+      <button value="cancel" formnovalidate>Cancel</button>
+    </p>
+  </form>
+</dialog>
+
+<dialog id="new-dialog" aria-labelledby="new-title">
+  <form method="dialog">
+    <h2 id="new-title">New project</h2>
+    <label for="new-name">Name</label>
+    <input id="new-name" autocomplete="off" spellcheck="false" required>
+    <label for="new-parent">Folder</label>
+    <div class="row">
+      <input id="new-parent" readonly>
+      <button id="new-browse" type="button">Browse</button>
+    </div>
+    <fieldset>
+      <legend>Devices</legend>
+      <div id="new-devices"></div>
+    </fieldset>
+    <p id="new-error" class="error" role="alert" hidden></p>
+    <p class="actions">
+      <button class="primary" value="ok">Create project</button>
+      <button value="cancel" formnovalidate>Cancel</button>
+    </p>
+  </form>
+</dialog>
+<script src="renderer.js"></script>
+</body>
+</html>

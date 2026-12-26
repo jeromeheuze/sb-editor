@@ -1,0 +1,22 @@
+{
+  "name": "sb-editor",
+  "productName": "SB Editor",
+  "version": "0.1.0",
+  "description": "A code editor for vintage PDAs and keyboard handhelds.",
+  "private": true,
+  "main": "src/main/main.js",
+  "scripts": {
+    "build": "node build.mjs",
+    "start": "npm run build && electron .",
+    "test": "npm run build && node --test"
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "esbuild": "0.28.2",
+    "monaco-editor": "0.58.0",
+    "playwright-core": "1.66.1"
+  },
+  "overrides": {
+    "dompurify": "3.5.2"
+  }
+}
