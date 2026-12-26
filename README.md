@@ -59,3 +59,7 @@ A project is a folder with an `sb.json` file:
 ```
 
 Only UTF-8 text files open for now. Older Japanese source is often Shift-JIS, and saving that as UTF-8 would damage it.
+
+## License
+
+[MIT](LICENSE)
