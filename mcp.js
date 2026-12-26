@@ -38,6 +38,8 @@ function request(tool, args) {
 
 function startEditor() {
   if (!fs.existsSync(path.join(__dirname, 'dist', 'index.html'))) throw new Error('SB Editor is not built yet. Run "npm run build" in its folder.');
+  // Without this check, Electron would download itself here and print into the AI's messages.
+  if (!fs.existsSync(path.join(path.dirname(require.resolve('electron/package.json')), 'dist'))) throw new Error('Electron is missing. Run "npm install" in the SB Editor folder.');
   const { ELECTRON_RUN_AS_NODE, ...env } = process.env;
   const args = [__dirname];
   if (process.env.SB_USER_DATA) args.push(`--user-data-dir=${process.env.SB_USER_DATA}`);
