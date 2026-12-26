@@ -14,8 +14,8 @@ const answer = (app, response) => app.evaluate(({ dialog }, value) => {
 }, response);
 const asked = (app) => app.evaluate(() => globalThis.asked);
 
-async function until(check, what) {
-  for (let i = 0; i < 40; i++) {
+async function until(check, what, tries = 40) {
+  for (let i = 0; i < tries; i++) {
     if (await check()) return;
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
@@ -139,9 +139,45 @@ test('the window', { timeout: 60000 }, async (t) => {
     await page.emulateMedia({ colorScheme: null });
   });
 
+  await t.test('build', async (t) => {
+    const good = fs.readFileSync(source, 'utf8').replace('// hi ', '');
+    const title = page.locator('#build-title');
+    // Unsaved edits are saved first.
+    await page.getByRole('tab', { name: 'app.c' }).click();
+    await page.locator('.view-lines').click();
+    await page.keyboard.press('Control+Home');
+    await page.keyboard.type('int broken = nope;\n');
+    await page.locator('#build-run').click();
+    await title.filter({ hasText: /failed|not installed/ }).waitFor({ timeout: 20000 }).catch(async (error) => {
+      if (await page.locator('#message', { hasText: 'Ubuntu' }).isVisible()) return;
+      throw error;
+    });
+    if (!/failed/.test(await title.textContent())) return t.skip('the build tools are not installed');
+    await page.locator('#tree').getByRole('button', { name: 'app.h' }).click();
+    await page.locator('#build-list button', { hasText: 'nope' }).click();
+    await until(async () => /Line 1, column 14/.test(await page.locator('#status-info').textContent()), 'jumped to the error');
+    await page.locator('.squiggly-error').first().waitFor();
+    await shot('6-build-failed');
+    fs.writeFileSync(source, good);
+    await page.locator('.view-line', { hasText: 'nope' }).waitFor({ state: 'detached' });
+    await command(app, 'build');
+    await until(async () => !/^Building/.test(await title.textContent()), 'build finished', 200);
+    assert.match(await page.locator('#build').innerText(), /^Built for Axim X50V/);
+    assert.equal(await page.locator('.squiggly-error').count(), 0);
+    assert.ok(fs.existsSync(path.join(root, 'build/axim-x50v/Hello.exe')));
+    await shot('7-build-ok');
+    // The tools are already there, so this only checks the menu, the question and the message.
+    await answer(app, 0);
+    await command(app, 'setup-build');
+    await title.filter({ hasText: 'The build tools are ready.' }).waitFor({ timeout: 20000 });
+    assert.deepEqual(await asked(app), ['Set up the build tools?']);
+    await page.locator('#build-close').click();
+    await title.waitFor({ state: 'hidden' });
+  });
+
   await t.test('AI access can be turned off', async () => {
     const linkFile = path.join(dir, 'agent', 'agent.json');
-    const toggle = () => app.evaluate(({ Menu }) => Menu.getApplicationMenu().items.find((item) => item.label === 'Tools').submenu.items[0].click());
+    const toggle = () => app.evaluate(({ Menu }) => Menu.getApplicationMenu().items.find((item) => item.label === 'Tools').submenu.items.find((item) => item.label === 'Allow AI access').click());
     await until(async () => fs.existsSync(linkFile), 'on at first');
     await toggle();
     await until(async () => !fs.existsSync(linkFile), 'off');

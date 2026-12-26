@@ -2,6 +2,7 @@ const { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, proto
 const fs = require('node:fs');
 const path = require('node:path');
 const agent = require('./agent');
+const builder = require('./build');
 const project = require('./project');
 
 const DIST = path.join(__dirname, '../../dist');
@@ -168,6 +169,22 @@ const handlers = {
     });
     return response === 0;
   },
+  'build:run': (id) => builder.build(needRoot(), id),
+  'build:setup': async () => {
+    const { response } = await dialog.showMessageBox(win, {
+      type: 'question',
+      message: 'Set up the build tools?',
+      detail: 'This downloads Grimace, its compiler and CMake (about 150 MB) from GitHub into Ubuntu in WSL. They take about 630 MB there.',
+      buttons: ['Download and set up', 'Cancel'],
+      defaultId: 0,
+      cancelId: 1,
+      noLink: true,
+    });
+    if (response !== 0) return false;
+    await builder.setup();
+    return true;
+  },
+  'file:reveal': async (rel) => shell.showItemInFolder(await project.resolveInside(needRoot(), rel)),
   'window:unsaved': (names) => { unsaved = names; },
   'window:ready': () => { if (settings.agent) agent.start(() => win); },
   'theme:get': () => settings.theme,
@@ -244,6 +261,9 @@ function buildMenu() {
     {
       label: 'Tools',
       submenu: [
+        command('Build', 'build', 'CmdOrCtrl+Shift+B'),
+        command('Set up build tools...', 'setup-build'),
+        { type: 'separator' },
         { label: 'Allow AI access', type: 'checkbox', checked: settings.agent, click: (item) => setAgent(item.checked) },
         {
           label: 'Copy setup command for Claude Code',

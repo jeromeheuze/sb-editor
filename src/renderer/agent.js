@@ -115,6 +115,15 @@ export function agentTools(app) {
       return { deleted: name };
     },
 
+    build: async ({ device }) => {
+      needProject();
+      const unsaved = app.files().filter(app.isUnsaved).map((file) => file.path);
+      if (unsaved.length) throw new Error(`Unsaved changes in ${unsaved.join(', ')}. Save them first, so the build includes them.`);
+      const result = await app.build(device);
+      if (result.needs_setup) throw new Error('The build tools are not installed. Ask the user to choose Tools > Set up build tools.');
+      return result;
+    },
+
     open_file: async ({ path, line }) => {
       await app.openFile(await real(path));
       if (line) app.goToLine(line);

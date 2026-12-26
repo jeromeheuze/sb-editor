@@ -9,6 +9,7 @@ const tools = new Map(require('../agent-tools').map((tool) => [tool.name, tool.i
 const link = require('../agent-link');
 
 const TIMEOUT = 20000;
+const BUILD_TIMEOUT = 200000;
 const MAX_REQUEST = 20 * 1024 * 1024;
 
 let server = null;
@@ -50,7 +51,7 @@ function askWindow(win, tool, args) {
     const timer = setTimeout(() => {
       waiting.delete(id);
       resolve({ error: 'The editor did not answer in time. The action may still finish, so check get_state.' });
-    }, TIMEOUT);
+    }, tool === 'build' ? BUILD_TIMEOUT : TIMEOUT);
     waiting.set(id, (result) => {
       clearTimeout(timer);
       resolve(result);

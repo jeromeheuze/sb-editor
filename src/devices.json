@@ -61,6 +61,7 @@
     "width": 480,
     "height": 640,
     "buildTool": "Grimace (ARM, CE 4.21)",
+    "build": { "arch": "arm", "version": "4.21", "platform": "pocketpc" },
     "emulator": "CERF",
     "icon": {
       "lcd": "M7 5h10v12H7z",

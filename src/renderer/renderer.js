@@ -12,6 +12,8 @@ const TAB_COLORS = ['red', 'amber', 'violet', 'blue'];
 let project = null;
 let active = null;
 let deviceId = null;
+let building = false;
+let lastBuild = null;
 let files = [];
 let nextId = 1;
 const expanded = new Set();
@@ -122,6 +124,7 @@ async function loadFile(path) {
       model.onDidChangeContent(showFiles);
       model.onDidChangeEOL?.(showFiles);
       files.push(file);
+      showMarkers();
       showFiles();
     }
   }
@@ -389,6 +392,7 @@ async function showProject(info) {
     expanded.clear();
     dropFiles([...files]);
     expanded.add('src');
+    if (!building) showBuild(null);
   }
   await showTree();
 }
@@ -527,9 +531,15 @@ function showDevice() {
   screen.style.width = `${device.width * scale}px`;
   screen.style.height = `${device.height * scale}px`;
   const list = el('dl');
-  const rows = { System: device.system, Processor: device.processor, Memory: device.memory, 'Build tool (planned)': device.buildTool, Emulator: device.emulator };
+  const rows = { System: device.system, Processor: device.processor, Memory: device.memory, [device.build ? 'Build tool' : 'Build tool (planned)']: device.buildTool, Emulator: device.emulator };
   for (const [name, value] of Object.entries(rows)) list.append(el('dt', { textContent: name }), el('dd', { textContent: value }));
-  parts.push(screen, list, el('p', { className: 'note', textContent: 'SB Editor cannot build for devices yet.' }));
+  if (project && device.build) {
+    const button = el('button', { type: 'button', id: 'build-run', className: 'primary', textContent: building ? 'Building...' : 'Build', disabled: building });
+    button.onclick = attempt(() => saveAndBuild(device.id));
+    parts.push(button);
+  }
+  parts.push(screen, list);
+  if (!device.build) parts.push(el('p', { className: 'note', textContent: 'SB Editor cannot build for this device yet.' }));
   $('device').replaceChildren(...parts);
 }
 
@@ -540,6 +550,113 @@ $('device-tabs').append(...devices.map((device, index) => {
   button.onclick = () => pickDevice(deviceId === device.id ? null : device.id);
   return button;
 }));
+
+// ---------- Build ----------
+
+const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
+const shortName = (id) => devices.find((device) => device.id === id).shortName;
+
+function goToLine(line, column = 1) {
+  editor.setPosition({ lineNumber: Math.min(line, active.model.getLineCount()), column });
+  editor.revealLineInCenter(editor.getPosition().lineNumber);
+}
+
+// Marks the last build's problems in the open files.
+function showMarkers() {
+  for (const { path, model } of files) {
+    const mine = (lastBuild?.problems ?? []).filter((problem) => problem.path === path && problem.line <= model.getLineCount());
+    monaco.editor.setModelMarkers(model, 'build', mine.map(({ line, column, severity, message }) => ({
+      message,
+      severity: monaco.MarkerSeverity[severity === 'error' ? 'Error' : 'Warning'],
+      startLineNumber: line,
+      startColumn: column,
+      endLineNumber: line,
+      endColumn: model.getWordAtPosition({ lineNumber: line, column })?.endColumn ?? column + 1,
+    })));
+  }
+}
+
+function buildTitle({ ok, device, seconds, problems, needs_setup }) {
+  if (needs_setup) return 'The build tools are not installed yet.';
+  const errors = problems.filter((problem) => problem.severity === 'error').length;
+  const warnings = problems.length - errors;
+  if (ok) return `Built for ${shortName(device)} in ${seconds} s${warnings ? `, with ${plural(warnings, 'warning')}` : ''}`;
+  return `Build for ${shortName(device)} failed${errors ? `: ${plural(errors, 'error')}` : ''}`;
+}
+
+function problemRow({ path, line, column, severity, message }) {
+  const text = `${severity === 'error' ? 'Error' : 'Warning'}: ${message}`;
+  if (!path) return el('li', { textContent: text });
+  const button = el('button', { type: 'button' }, el('span', { className: 'where', textContent: `${path}:${line}` }), text);
+  button.onclick = attempt(async () => {
+    await openFile(path);
+    goToLine(line, column);
+  });
+  return el('li', {}, button);
+}
+
+// Shows a build's result, or just a title, or hides the panel when given neither.
+function showBuild(result, title = '') {
+  lastBuild = result;
+  showMarkers();
+  $('build').hidden = !result && !title;
+  $('build-title').textContent = result ? buildTitle(result) : title;
+  $('build-setup').hidden = !result?.needs_setup;
+  $('build-reveal').hidden = !result?.ok;
+  $('build-close').hidden = building;
+  const problems = result?.problems ?? [];
+  $('build-list').replaceChildren(
+    ...problems.map(problemRow),
+    ...(result?.files ?? []).map((file) => el('li', { textContent: `${file.path} (${(file.bytes / 1024).toFixed(1)} KB)` })),
+  );
+  // The full output only helps when the list does not explain the failure.
+  const unclear = result && !result.ok && !result.needs_setup && !problems.some((problem) => problem.severity === 'error');
+  $('build-log').hidden = !unclear;
+  $('build-log').textContent = unclear ? result.log : '';
+}
+
+// Runs a build or the setup with the Build button turned off.
+async function whileBuilding(title, action) {
+  if (building) throw new Error('The build tools are already running. Wait for them to finish.');
+  const root = project?.root;
+  let result = null;
+  building = true;
+  showBuild(null, title);
+  showDevice();
+  try {
+    result = await action();
+    return result;
+  } finally {
+    building = false;
+    // The user may have opened another project meanwhile.
+    showBuild(result?.problems && project?.root === root ? result : null);
+    showDevice();
+  }
+}
+
+const build = (id) => whileBuilding(`Building for ${shortName(id)}...`, () => call('build:run', id));
+
+async function saveAndBuild(id) {
+  if (await saveAll()) await build(id);
+}
+
+async function buildCommand() {
+  if (!project) throw new Error('Open a project first.');
+  const ready = devices.filter((device) => device.build);
+  const device = ready.find((other) => other.id === deviceId) ?? ready.find((other) => project.devices.includes(other.id));
+  if (!device) throw new Error(`SB Editor can only build for the ${ready.map((other) => other.shortName).join(', ')} so far. Turn it on for this project.`);
+  await saveAndBuild(device.id);
+}
+
+async function setupBuild() {
+  if (await whileBuilding('Setting up the build tools. This can take a few minutes...', () => call('build:setup'))) {
+    showBuild(null, 'The build tools are ready.');
+  }
+}
+
+$('build-setup').onclick = attempt(setupBuild);
+$('build-close').onclick = () => showBuild(null);
+$('build-reveal').onclick = attempt(() => call('file:reveal', lastBuild.files[0].path));
 
 // ---------- Commands ----------
 
@@ -562,6 +679,8 @@ const commands = {
   'save-all': saveAll,
   'save-all-and-close': async () => { if (await saveAll()) await call('window:close'); },
   'close-file': () => closeFile(active),
+  build: buildCommand,
+  'setup-build': setupBuild,
   undo: undoAction('undo'),
   redo: undoAction('redo'),
   find: editorAction('actions.find'),
@@ -593,6 +712,7 @@ async function state() {
       selected_text: selection ? active.model.getValueInRange(selection) : '',
     },
     device_panel: deviceId,
+    last_build: lastBuild && { device: lastBuild.device, ok: lastBuild.ok, problems: lastBuild.problems },
     open_dialog: document.querySelector('dialog[open] h2')?.textContent ?? null,
     theme: await call('theme:get'),
   };
@@ -604,11 +724,7 @@ const tools = agentTools({
   files: () => files,
   active: () => active,
   loadFile, openFile, syncFile, save, dropFiles, showTree, moveEntry, removeEntry,
-  showProject, refreshProject, setProjectDevice, pickDevice,
-  goToLine: (line) => {
-    editor.setPosition({ lineNumber: Math.min(line, active.model.getLineCount()), column: 1 });
-    editor.revealLineInCenter(editor.getPosition().lineNumber);
-  },
+  showProject, refreshProject, setProjectDevice, pickDevice, goToLine, build,
 });
 
 // One request at a time, so two edits never mix.

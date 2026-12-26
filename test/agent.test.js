@@ -63,7 +63,7 @@ test('an AI can use the whole editor', { timeout: 60000 }, async (t) => {
     await refuse('create_project', { parent: dir, name: 'Pet', devices: ['toaster'] }, /must be one of/);
     const state = await use('create_project', { parent: dir, name: 'Pet', devices: ['axim-x50v'] });
     assert.equal(state.on_screen.path, 'src/app.c');
-    assert.deepEqual((await use('list_files')).files, ['src/', 'src/app.c', 'src/app.h', 'AGENTS.md', 'CLAUDE.md', 'sb.json'].sort((a, b) => b.endsWith('/') - a.endsWith('/') || b.startsWith('src/') - a.startsWith('src/') || a.localeCompare(b)));
+    assert.deepEqual((await use('list_files')).files, ['src/', 'src/wince/', 'src/wince/main.c', 'src/app.c', 'src/app.h', '.gitignore', 'AGENTS.md', 'CLAUDE.md', 'sb.json']);
     assert.equal((await use('list_devices')).length, 4);
     assert.deepEqual((await use('set_project_device', { device: 'hp-660lx', on: true })).devices, ['hp-660lx', 'axim-x50v']);
   });
@@ -85,20 +85,37 @@ test('an AI can use the whole editor', { timeout: 60000 }, async (t) => {
     assert.doesNotMatch(onDisk('src/app.c'), /pet/);
     await refuse('close_file', { path: 'src/app.c' }, /Unsaved changes/);
     await refuse('delete', { path: 'src' }, /Unsaved changes/);
+    await refuse('build', { device: 'axim-x50v' }, /Unsaved changes/);
     await refuse('open_project', { folder: dir }, /Unsaved changes/);
     assert.deepEqual((await use('save')).saved, ['src/app.c']);
     assert.match(onDisk('src/app.c'), /pet/);
   });
 
+  await t.test('builds', async () => {
+    await refuse('build', { device: 'hp-660lx' }, /must be one of/);
+    // The build tools may not be installed on this computer.
+    const result = await raw('build', { device: 'axim-x50v' });
+    if (result.isError) return assert.match(result.content[0].text, /Set up build tools|Ubuntu/);
+    const built = JSON.parse(result.content[0].text);
+    assert.ok(built.ok, built.log);
+    assert.ok(fs.existsSync(path.join(root, 'build/axim-x50v/Pet.exe')));
+    await use('edit_file', { path: 'src/app.c', old_text: 'taps = 0;', new_text: 'laps = 0;' });
+    const broken = await use('build', { device: 'axim-x50v' });
+    assert.equal(broken.ok, false);
+    assert.match(broken.problems[0].message, /laps/);
+    assert.equal((await use('get_state')).last_build.problems.length, broken.problems.length);
+    await use('edit_file', { path: 'src/app.c', old_text: 'laps = 0;', new_text: 'taps = 0;' });
+  });
+
   await t.test('creates, moves and shows files', async () => {
-    assert.equal((await use('write_file', { path: 'src/wince/main.c', text: '/* one */\n/* two */\n' })).created, true);
-    assert.equal((await use('write_file', { path: 'src/wince/main.c', text: '/* one */\n/* 2 */\n' })).saved, true);
-    assert.equal(onDisk('src/wince/main.c'), '/* one */\n/* 2 */\n');
-    assert.equal((await use('read_file', { path: 'src/wince/main.c', first_line: 2, last_line: 2 })).text, '/* 2 */');
+    assert.equal((await use('write_file', { path: 'src/wince/other.c', text: '/* one */\n/* two */\n' })).created, true);
+    assert.equal((await use('write_file', { path: 'src/wince/other.c', text: '/* one */\n/* 2 */\n' })).saved, true);
+    assert.equal(onDisk('src/wince/other.c'), '/* one */\n/* 2 */\n');
+    assert.equal((await use('read_file', { path: 'src/wince/other.c', first_line: 2, last_line: 2 })).text, '/* 2 */');
     await use('create_folder', { path: 'art' });
     assert.equal((await use('rename', { path: 'art', name: 'icons' })).path, 'icons');
-    assert.equal((await use('open_file', { path: 'src/wince/main.c', line: 2 })).on_screen.line, 2);
-    await use('close_file', { path: 'src/wince/main.c' });
+    assert.equal((await use('open_file', { path: 'src/wince/other.c', line: 2 })).on_screen.line, 2);
+    await use('close_file', { path: 'src/wince/other.c' });
     await refuse('write_file', { path: '../out.c', text: 'x' }, /outside the project/);
     await refuse('write_file', { path: 'src/app.c:hidden', text: 'x' }, /valid name/);
     await refuse('read_file', { path: 'C:/Windows/win.ini' }, /outside the project/);

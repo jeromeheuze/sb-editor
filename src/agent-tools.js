@@ -2,6 +2,7 @@
 const devices = require('./devices.json');
 
 const ids = devices.map((device) => device.id);
+const buildable = devices.filter((device) => device.build).map((device) => device.id);
 const path = { type: 'string', description: 'Path inside the project, such as src/app.c' };
 const flag = (description) => ({ type: 'boolean', description });
 
@@ -14,7 +15,7 @@ const destructive = { destructiveHint: true };
 module.exports = [
   tool('get_state', 'What the editor shows now: project, open files, unsaved files, cursor, selected text, device panel and theme. Start here.', {}, [], readOnly),
   tool('screenshot', 'A picture of the editor window.', {}, [], readOnly),
-  tool('list_devices', 'The supported handhelds with system, processor, memory, screen size, planned build tool and emulator.', {}, [], readOnly),
+  tool('list_devices', 'The supported handhelds with system, processor, memory, screen size, build tool and emulator. SB Editor can build for the ones that have "build".', {}, [], readOnly),
 
   tool('open_project', 'Open a folder as the project. Fails if files are unsaved, unless discard_unsaved is true.', {
     folder: { type: 'string', description: 'Full path of the folder' },
@@ -46,6 +47,8 @@ module.exports = [
     path,
     discard_unsaved: flag("Throw away the user's unsaved changes. Ask the user first."),
   }, ['path'], destructive),
+
+  tool('build', 'Build the project from the files on disk. Returns errors and warnings with file and line, and the .exe and .cab when it works. Takes about 10 seconds. It does not run the program.', { device: { type: 'string', enum: buildable } }, ['device']),
 
   tool('open_file', 'Show a file to the user, at a line if given.', { path, line: { type: 'integer', minimum: 1 } }, ['path']),
   tool('save', 'Save one file, or every unsaved file when no path is given.', {

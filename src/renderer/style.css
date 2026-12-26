@@ -88,6 +88,19 @@ button.primary:hover { background: var(--blue); border-color: var(--blue); }
 #status-ai { flex: 1; text-align: right; }
 .status span { overflow: hidden; min-height: 18px; text-overflow: ellipsis; white-space: pre; }
 
+.build { flex: none; overflow: auto; max-height: 40%; padding: 10px 14px; border-top: 1px solid var(--muted); }
+.build-head { display: flex; align-items: center; gap: 8px; }
+.build-head h2 { flex: 1; font-size: 14px; }
+.build-head button { padding: 1px 8px; font-size: 13px; }
+.build ul { margin: 6px 0 0; padding: 0; list-style: none; }
+.build li { padding: 2px 0; }
+.build li button { width: 100%; padding: 2px 0; border: 0; background: none; text-align: left; }
+.build li button:hover { background: var(--pick); }
+.build .where { margin-right: 10px; color: var(--muted); }
+.build pre { margin: 6px 0 0; font: 12px/1.5 "Cascadia Mono", Consolas, "MS Gothic", monospace; white-space: pre-wrap; }
+.device .primary { width: 100%; margin-top: 12px; }
+.device .primary:disabled { opacity: 0.6; cursor: default; }
+
 .welcome {
   display: flex;
   flex: 1;

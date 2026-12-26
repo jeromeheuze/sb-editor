@@ -190,15 +190,19 @@ async function createProject(parent, name, ids) {
     if (error.code === 'EEXIST') throw new Error(`"${clean}" already exists in that folder.`);
     throw error;
   }
-  await fs.mkdir(path.join(root, 'src'));
   const files = {
     [CONFIG]: JSON.stringify({ name: clean, devices: checkDevices(ids) }, null, 2) + '\n',
     'AGENTS.md': agentGuide(clean),
     'CLAUDE.md': '@AGENTS.md\n',
     'src/app.h': STARTER_H,
     'src/app.c': STARTER_C,
+    '.gitignore': 'build/\n',
   };
-  for (const [file, text] of Object.entries(files)) await fs.writeFile(path.join(root, file), text);
+  if (devices.some((device) => ids.includes(device.id) && device.system.startsWith('Windows'))) files['src/wince/main.c'] = starterWince(clean);
+  for (const [file, text] of Object.entries(files)) {
+    await fs.mkdir(path.dirname(path.join(root, file)), { recursive: true });
+    await fs.writeFile(path.join(root, file), text);
+  }
   return root;
 }
 
@@ -209,10 +213,13 @@ An app for vintage handhelds, made with SB Editor. Notes for AI helpers:
 - \`sb.json\` lists the devices this app is for. SB Editor's \`list_devices\` tool gives their specs.
 - If the SB Editor tools are available, use them to change files, so the user sees each change and can undo it.
 - Write plain C89. These compilers and devices are old.
-- Keep shared logic in \`src/app.c\` free of Windows CE and Palm OS calls. Put screen code in a file per system.
+- Keep shared logic in \`src/app.c\` free of Windows CE and Palm OS calls. Windows CE code goes in
+  \`src/wince/\`, where \`main.c\` holds \`WinMain\`.
 - Memory is small and processors are slow. Avoid large buffers and needless work.
 - Screens differ in size and shape, so do not hard-code one layout.
-- There is no build step yet. Do not say that something builds or runs until it has been tried.
+- Build with SB Editor's \`build\` tool after a change, and fix what it reports. Results go to \`build/\`. It works for the
+  devices that have \`build\` in \`list_devices\`.
+- A build that passes does not prove the app works. Do not say it runs until it has been tried on the device or an emulator.
 `;
 
 const STARTER_H = `#ifndef APP_H
@@ -240,6 +247,81 @@ void app_init(App *app)
 void app_tap(App *app)
 {
     app->taps++;
+}
+`;
+
+const starterWince = (name) => `#include <windows.h>
+#include "app.h"
+
+static App app;
+
+static void paint(HWND window)
+{
+    PAINTSTRUCT ps;
+    RECT area;
+    WCHAR text[32];
+    HDC dc = BeginPaint(window, &ps);
+
+    GetClientRect(window, &area);
+    wsprintfW(text, L"Taps: %d", app.taps);
+    DrawTextW(dc, text, -1, &area, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    EndPaint(window, &ps);
+}
+
+static LRESULT CALLBACK on_message(HWND window, UINT message, WPARAM wparam, LPARAM lparam)
+{
+    switch (message) {
+    case WM_PAINT:
+        paint(window);
+        return 0;
+    case WM_LBUTTONDOWN:
+        app_tap(&app);
+        InvalidateRect(window, NULL, TRUE);
+        return 0;
+    case WM_KEYDOWN:
+        if (wparam == VK_ESCAPE)
+            DestroyWindow(window);
+        return 0;
+    case WM_DESTROY:
+        PostQuitMessage(0);
+        return 0;
+    }
+    return DefWindowProcW(window, message, wparam, lparam);
+}
+
+int WINAPI WinMain(HINSTANCE instance, HINSTANCE previous, LPWSTR command_line, int show)
+{
+    static const WCHAR class_name[] = L"${name}";
+    WNDCLASSW window_class = {0};
+    HWND window;
+    MSG message;
+
+    /* Closing a window on Windows Mobile only hides it, so show it again if it is running. */
+    window = FindWindowW(class_name, NULL);
+    if (window) {
+        SetForegroundWindow((HWND)((ULONG)window | 1));
+        return 0;
+    }
+
+    window_class.lpfnWndProc = on_message;
+    window_class.hInstance = instance;
+    window_class.hbrBackground = (HBRUSH)GetStockObject(WHITE_BRUSH);
+    window_class.lpszClassName = class_name;
+    if (!RegisterClassW(&window_class))
+        return 1;
+
+    app_init(&app);
+    window = CreateWindowExW(0, class_name, class_name, WS_VISIBLE | WS_SYSMENU,
+                             CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT,
+                             NULL, NULL, instance, NULL);
+    if (!window)
+        return 1;
+
+    while (GetMessageW(&message, NULL, 0, 0) > 0) {
+        TranslateMessage(&message);
+        DispatchMessageW(&message);
+    }
+    return (int)message.wParam;
 }
 `;
 
