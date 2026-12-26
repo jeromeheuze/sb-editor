@@ -3,6 +3,10 @@ const fs = require('node:fs');
 const path = require('node:path');
 const agent = require('./agent');
 const builder = require('./build');
+const cerf = require('./cerf');
+const devices = require('../devices.json');
+const emulator = require('./emulator');
+const palm = require('./palm');
 const project = require('./project');
 
 const DIST = path.join(__dirname, '../../dist');
@@ -17,7 +21,8 @@ let closing = false;
 let settings = {};
 
 app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
-protocol.registerSchemesAsPrivileged([{ scheme: 'sb', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
+const privileges = { standard: true, secure: true, supportFetchAPI: true };
+protocol.registerSchemesAsPrivileged([{ scheme: 'sb', privileges }, { scheme: 'sb-palm', privileges }]);
 
 const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
 
@@ -83,6 +88,36 @@ function setAgent(on) {
 function needRoot() {
   if (!root) throw new Error('No project is open.');
   return root;
+}
+
+// Where the emulators are. Tests choose CERF with SB_CERF.
+const emulators = () => ({ cerf: process.env.SB_CERF || settings.cerf, palm: settings.palm, base: app.getPath('userData') });
+
+async function confirm(message, detail, button) {
+  const { response } = await dialog.showMessageBox(win, { type: 'question', message, detail, buttons: [button, 'Cancel'], defaultId: 0, cancelId: 1, noLink: true });
+  return response === 0;
+}
+
+// Both return the names of the devices that are ready, or null when the user cancels.
+async function setupCerf() {
+  const detail = 'Programs run in CERF, a separate program that is free for non-commercial use. Choose its cerf.exe next. It needs a Dell Axim X50V with its ROM image, already set up in CERF.\n\nSB Editor will change two settings of that device: it may run unsigned programs, and its buttons are not drawn under the screen.';
+  if (!(await confirm('Set up the emulator?', detail, 'Choose cerf.exe'))) return null;
+  const { canceled, filePaths } = await dialog.showOpenDialog(win, { title: 'Choose cerf.exe', properties: ['openFile'], filters: [{ name: 'CERF', extensions: ['exe'] }] });
+  if (canceled) return null;
+  const ready = await cerf.setup(filePaths[0]);
+  saveSettings({ cerf: filePaths[0] });
+  return ready;
+}
+
+async function setupPalm() {
+  const detail = 'Programs run in CloudpilotEmu, which is free software under the GPLv3. SB Editor downloads it from GitHub (1.4 MB).\n\nYou need the two ROM files of a Tungsten E2, NOR and NAND. Choose both next. They stay where they are and are only read.';
+  if (!(await confirm('Set up the Palm emulator?', detail, 'Choose ROM files'))) return null;
+  const { canceled, filePaths } = await dialog.showOpenDialog(win, { title: 'Choose the NOR and NAND files', properties: ['openFile', 'multiSelections'] });
+  if (canceled) return null;
+  const roms = await palm.findRoms(filePaths);
+  await palm.install(app.getPath('userData'));
+  saveSettings({ palm: roms });
+  return devices.filter((device) => device.run?.with === 'cloudpilot').map((device) => device.shortName);
 }
 
 async function pickFolder(title) {
@@ -174,7 +209,7 @@ const handlers = {
     const { response } = await dialog.showMessageBox(win, {
       type: 'question',
       message: 'Set up the build tools?',
-      detail: 'This downloads Grimace, its compiler and CMake (about 150 MB) from GitHub into Ubuntu in WSL. They take about 630 MB there.',
+      detail: 'This downloads Grimace, Grimpalm, their compiler and CMake (about 150 MB) from GitHub into Ubuntu in WSL. They take about 630 MB there. Parts that are already there are kept.',
       buttons: ['Download and set up', 'Cancel'],
       defaultId: 0,
       cancelId: 1,
@@ -184,6 +219,17 @@ const handlers = {
     await builder.setup();
     return true;
   },
+  'emulator:ready': (id) => emulator.kindFor(id).isReady(emulators()),
+  'emulator:setup': (id) => {
+    emulator.kindFor(id);
+    return devices.find((device) => device.id === id).run.with === 'cerf' ? setupCerf() : setupPalm();
+  },
+  'emulator:run': (id) => emulator.start(id, emulators(), needRoot(), () => send('emulator', null)),
+  'emulator:stop': () => emulator.stop(),
+  'emulator:status': () => emulator.status(),
+  'emulator:tap': (where) => emulator.tap(where),
+  'emulator:type': (text) => emulator.type(text),
+  'emulator:key': (name) => emulator.key(name),
   'file:reveal': async (rel) => shell.showItemInFolder(await project.resolveInside(needRoot(), rel)),
   'window:unsaved': (names) => { unsaved = names; },
   'window:ready': () => { if (settings.agent) agent.start(() => win); },
@@ -262,7 +308,11 @@ function buildMenu() {
       label: 'Tools',
       submenu: [
         command('Build', 'build', 'CmdOrCtrl+Shift+B'),
+        command('Run', 'run', 'F5'),
+        command('Stop', 'stop', 'Shift+F5'),
+        { type: 'separator' },
         command('Set up build tools...', 'setup-build'),
+        command('Set up emulator...', 'setup-emulator'),
         { type: 'separator' },
         { label: 'Allow AI access', type: 'checkbox', checked: settings.agent, click: (item) => setAgent(item.checked) },
         {
@@ -300,6 +350,7 @@ function createWindow() {
   win.on('closed', () => {
     watcher?.close();
     win = null;
+    emulator.closeWindow();
   });
   win.loadURL('sb://app/index.html');
 }

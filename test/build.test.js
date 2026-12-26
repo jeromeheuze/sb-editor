@@ -25,6 +25,30 @@ test('compiler output becomes a list', () => {
   ]);
 });
 
+test('builds for the Tungsten E2', { timeout: 120000 }, async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-build-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
+  const root = await project.createProject(dir, 'Tap & Test', ['tungsten-e2']);
+  const first = await build(root, 'tungsten-e2');
+  if (first.needs_setup) return t.skip('the build tools are not installed');
+  assert.ok(first.ok, first.log);
+  assert.deepEqual(first.problems, []);
+  assert.deepEqual(first.files.map((file) => file.path), ['build/tungsten-e2/Tap Test.prc']);
+  const prc = fs.readFileSync(path.join(root, first.files[0].path));
+  assert.equal(prc.toString('latin1', 0, 9), 'Tap Test\0');
+  assert.equal(prc.toString('latin1', 60, 68), `appl${await project.palmCreator(root)}`);
+
+  const config = path.join(root, 'sb.json');
+  fs.writeFileSync(config, JSON.stringify({ name: 'Tap', devices: [], palmCreator: 'abcd' }));
+  await assert.rejects(build(root, 'tungsten-e2'), /palmCreator/);
+  fs.writeFileSync(config, JSON.stringify({ name: 'Tap', devices: [], palmCreator: 'SBtc' }));
+  fs.appendFileSync(path.join(root, 'src', 'palm', 'main.c'), 'int bad(void) { return nope; }\n');
+  const broken = await build(root, 'tungsten-e2');
+  assert.equal(broken.ok, false);
+  assert.equal(broken.problems[0].path, 'src/palm/main.c');
+  await assert.rejects(build(root, 'axim-x50v'), /WinMain/);
+});
+
 test('builds for the Axim X50V', { timeout: 120000 }, async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-build-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));

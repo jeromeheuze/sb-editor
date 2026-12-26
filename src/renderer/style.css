@@ -98,8 +98,9 @@ button.primary:hover { background: var(--blue); border-color: var(--blue); }
 .build li button:hover { background: var(--pick); }
 .build .where { margin-right: 10px; color: var(--muted); }
 .build pre { margin: 6px 0 0; font: 12px/1.5 "Cascadia Mono", Consolas, "MS Gothic", monospace; white-space: pre-wrap; }
-.device .primary { width: 100%; margin-top: 12px; }
-.device .primary:disabled { opacity: 0.6; cursor: default; }
+.device-actions { display: flex; gap: 8px; margin-top: 12px; }
+.device-actions button { flex: 1; }
+.device-actions button:disabled { opacity: 0.6; cursor: default; }
 
 .welcome {
   display: flex;

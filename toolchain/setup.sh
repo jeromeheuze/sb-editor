@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# Installs the Windows CE build tools for SB Editor: Grimace, its LLVM and CMake.
+# Installs the build tools for SB Editor: Grimace for Windows CE, Grimpalm for Palm OS, their LLVM and CMake.
 # Runs in Ubuntu (WSL on Windows). Everything goes in one folder, and no admin rights are needed.
 set -euo pipefail
 
 GRIMACE_COMMIT=67f48f17e835cfb4e1b920b8c8615fb19a64e846
+GRIMPALM_COMMIT=9a5a04b65e0b0647f1907e920046d92feffd0c11
 LLVM_VERSION=v8
 LLVM_SHA256=0559bb17ed47c1f4902b0bb98e1754fec86dd311f95b350997204439e70f429c
 CMAKE_VERSION=3.31.6
@@ -22,8 +23,28 @@ for tool in curl git make python3 tar xz sha256sum; do
     exit 1
   fi
 done
+
+# Grimpalm sits in its own folder, so adding it does not download the big compiler again.
+add_grimpalm() {
+  if [ "$(cat "$HOME_DIR/grimpalm/version" 2>/dev/null)" = "$GRIMPALM_COMMIT" ]; then return; fi
+  echo "Downloading Grimpalm"
+  local new="$HOME_DIR/grimpalm.new"
+  rm -rf "$new"
+  get_commit "$new" https://github.com/grimace-sdk/grimpalm.git "$GRIMPALM_COMMIT"
+  echo "$GRIMPALM_COMMIT" > "$new/version"
+  rm -rf "$HOME_DIR/grimpalm"
+  mv "$new" "$HOME_DIR/grimpalm"
+}
+
+get_commit() { # folder url commit
+  git init -q "$1"
+  git -C "$1" fetch -q --depth 1 "$2" "$3"
+  git -C "$1" -c advice.detachedHead=false checkout -q FETCH_HEAD
+}
+
 if [ "$(cat "$HOME_DIR/version" 2>/dev/null)" = "$WANTED" ]; then
-  echo "The build tools are already installed in $HOME_DIR"
+  add_grimpalm
+  echo "The build tools are installed in $HOME_DIR"
   exit 0
 fi
 
@@ -44,12 +65,11 @@ fetch "https://github.com/grimace-sdk/llvm-builds/releases/download/$LLVM_VERSIO
 fetch "https://github.com/Kitware/CMake/releases/download/v$CMAKE_VERSION/cmake-$CMAKE_VERSION-linux-x86_64.tar.gz" "$CMAKE_SHA256" cmake
 
 echo "Downloading Grimace"
-git init -q "$work/grimace"
-git -C "$work/grimace" fetch -q --depth 1 https://github.com/grimace-sdk/grimace.git "$GRIMACE_COMMIT"
-git -C "$work/grimace" -c advice.detachedHead=false checkout -q FETCH_HEAD
+get_commit "$work/grimace" https://github.com/grimace-sdk/grimace.git "$GRIMACE_COMMIT"
 
 echo "$WANTED" > "$work/version"
 rm -rf "$HOME_DIR"
 mv "$work" "$HOME_DIR"
 trap - EXIT
+add_grimpalm
 echo "Installed in $HOME_DIR"

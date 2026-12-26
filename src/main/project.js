@@ -1,5 +1,6 @@
 // File access for the open project. Every path from the window is relative to the project folder
 // and is checked here, so the window can never reach files outside it.
+const crypto = require('node:crypto');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const devices = require('../devices.json');
@@ -170,6 +171,25 @@ async function info(root) {
   }
 }
 
+// The project's name as a file name that build scripts and old devices can handle.
+// Palm OS allows 31 characters.
+async function programName(root) {
+  return (await info(root)).name.replace(/[^A-Za-z0-9 _-]/g, '').replace(/ +/g, ' ').slice(0, 31).trim() || 'App';
+}
+
+// Palm OS tells programs apart by a code of four characters. It comes from the name, unless sb.json
+// has a "palmCreator". Codes in lower case belong to Palm, so this one starts with a capital.
+async function palmCreator(root) {
+  const { palmCreator: chosen } = await readConfig(root);
+  if (chosen !== undefined) {
+    if (!/^[A-Za-z0-9]{4}$/.test(chosen) || /^[a-z0-9]{4}$/.test(chosen)) throw new Error('"palmCreator" in sb.json must be four letters or digits, with at least one capital.');
+    return chosen;
+  }
+  const hash = crypto.createHash('sha256').update(await programName(root)).digest();
+  const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+  return letters[hash[0] % 26] + [1, 2, 3].map((index) => letters[hash[index] % letters.length]).join('');
+}
+
 async function setDevice(root, id, on) {
   if (!devices.some((device) => device.id === id)) throw new Error('Unknown device.');
   const config = await readConfig(root);
@@ -199,6 +219,7 @@ async function createProject(parent, name, ids) {
     '.gitignore': 'build/\n',
   };
   if (devices.some((device) => ids.includes(device.id) && device.system.startsWith('Windows'))) files['src/wince/main.c'] = starterWince(clean);
+  if (devices.some((device) => ids.includes(device.id) && device.system.startsWith('Palm'))) files['src/palm/main.c'] = starterPalm(clean);
   for (const [file, text] of Object.entries(files)) {
     await fs.mkdir(path.dirname(path.join(root, file)), { recursive: true });
     await fs.writeFile(path.join(root, file), text);
@@ -214,12 +235,15 @@ An app for vintage handhelds, made with SB Editor. Notes for AI helpers:
 - If the SB Editor tools are available, use them to change files, so the user sees each change and can undo it.
 - Write plain C89. These compilers and devices are old.
 - Keep shared logic in \`src/app.c\` free of Windows CE and Palm OS calls. Windows CE code goes in
-  \`src/wince/\`, where \`main.c\` holds \`WinMain\`.
+  \`src/wince/\`, where \`main.c\` holds \`WinMain\`. Palm OS code goes in \`src/palm/\`, where \`main.c\` holds \`PilotMain\`.
+- Palm programs are built with Grimpalm (https://github.com/grimace-sdk/grimpalm). It has part of the Palm OS functions and a
+  small C library without \`sprintf\`, so read its README before using others. Coordinates are 160 x 160 unless you ask for more.
 - Memory is small and processors are slow. Avoid large buffers and needless work.
 - Screens differ in size and shape, so do not hard-code one layout.
 - Build with SB Editor's \`build\` tool after a change, and fix what it reports. Results go to \`build/\`. It works for the
   devices that have \`build\` in \`list_devices\`.
-- A build that passes does not prove the app works. Do not say it runs until it has been tried on the device or an emulator.
+- A build that passes does not prove the app works. Try it with \`run\`, look at it with \`device_screen\`, and use it with
+  \`device_tap\`, \`device_type\` and \`device_key\`. The emulator can differ from the real device, so say which one you used.
 `;
 
 const STARTER_H = `#ifndef APP_H
@@ -325,4 +349,70 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE previous, LPWSTR command_line, 
 }
 `;
 
-module.exports = { canonical, tree, list, modified, read, write, create, rename, info, setDevice, createProject, resolveInside };
+const starterPalm = (name) => `#include <PalmOS.h>
+#include "app.h"
+
+static App app;
+
+/* There is no sprintf here, so write the number by hand. Returns the text's length. */
+static Int16 taps_text(char *text)
+{
+    static const char label[] = "Taps: ";
+    char digits[12];
+    int value = app.taps;
+    int count = 0;
+    Int16 length = 0;
+
+    while (label[length]) {
+        text[length] = label[length];
+        length++;
+    }
+    do {
+        digits[count++] = (char)('0' + value % 10);
+        value /= 10;
+    } while (value);
+    while (count)
+        text[length++] = digits[--count];
+    return length;
+}
+
+static void draw(void)
+{
+    char text[20];
+
+    WinDrawChars(text, taps_text(text), 60, 75);
+}
+
+UInt32 PilotMain(UInt16 command, MemPtr parameters, UInt16 flags)
+{
+    EventType event;
+    FormType *form;
+
+    (void)parameters;
+    (void)flags;
+    if (command != sysAppLaunchCmdNormalLaunch)
+        return 0;
+
+    app_init(&app);
+    form = FrmNewForm(1000, "${name.replace(/[^\x20-\x7e]/g, '').slice(0, 31).trim() || 'App'}", 0, 0, 160, 160, false, 0, 0, 0);
+    FrmSetActiveForm(form);
+    FrmDrawForm(form);
+    draw();
+
+    do {
+        EvtGetEvent(&event, evtWaitForever);
+        if (SysHandleEvent(&event))
+            continue;
+        /* The title takes the top 15 lines. The writing area starts at 160. */
+        if (event.eType == penDownEvent && event.screenY > 15 && event.screenY < 160) {
+            app_tap(&app);
+            draw();
+        }
+    } while (event.eType != appStopEvent);
+
+    FrmCloseAllForms();
+    return 0;
+}
+`;
+
+module.exports = { canonical, tree, list, modified, read, write, create, rename, info, programName, palmCreator, setDevice, createProject, resolveInside };

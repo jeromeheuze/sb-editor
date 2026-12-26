@@ -43,7 +43,9 @@
     "memory": "32 MB",
     "width": 320,
     "height": 320,
-    "buildTool": "prc-tools-remix",
+    "buildTool": "Grimpalm (ARM, Palm OS 5)",
+    "build": { "arch": "arm", "version": "5.4", "platform": "palmos" },
+    "run": { "with": "cloudpilot", "model": "Tungsten-E2" },
     "emulator": "CloudpilotEmu",
     "icon": {
       "lcd": "M8 3h8v8H8zM8 12h2v3H8zM11 12h2v3h-2zM14 12h2v3h-2z",
@@ -62,6 +64,7 @@
     "height": 640,
     "buildTool": "Grimace (ARM, CE 4.21)",
     "build": { "arch": "arm", "version": "4.21", "platform": "pocketpc" },
+    "run": { "with": "cerf", "boards": ["dell_axim_x50v", "dell_axim_x50v_samsung"] },
     "emulator": "CERF",
     "icon": {
       "lcd": "M7 5h10v12H7z",

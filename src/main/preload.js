@@ -16,5 +16,6 @@ contextBridge.exposeInMainWorld('sb', {
     }
     ipcRenderer.send('agent:done', id, result);
   }),
+  onEmulator: (run) => ipcRenderer.on('emulator', (event, status) => run(status)),
   onChanged: (run) => ipcRenderer.on('changed', () => run()),
 });

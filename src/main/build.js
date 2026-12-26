@@ -86,9 +86,15 @@ function findProblems(output) {
   return problems;
 }
 
-async function hasSource(root) {
+// Where each system's own code sits, and what a build makes.
+const PLATFORMS = {
+  palmos: { source: 'src/palm', main: 'PilotMain', system: 'Palm OS', outputs: ['prc'] },
+  wince: { source: 'src/wince', main: 'WinMain', system: 'Windows CE', outputs: ['exe', 'cab'] },
+};
+
+async function hasSource(root, folder) {
   try {
-    return (await project.list(root, 'src/wince')).some((entry) => entry.name.endsWith('.c'));
+    return (await project.list(root, folder)).some((entry) => entry.name.endsWith('.c'));
   } catch (error) {
     if (error.code === 'ENOENT') return false;
     throw error;
@@ -99,19 +105,19 @@ function build(root, id) {
   return alone(async () => {
     const device = devices.find((other) => other.id === id);
     if (!device?.build) throw new Error(`SB Editor cannot build for ${device ? `the ${device.shortName}` : 'that device'} yet.`);
-    if (!(await hasSource(root))) throw new Error('There is no C file in src/wince. A Windows CE program needs one with WinMain in it.');
+    const { source, main, system, outputs } = PLATFORMS[device.build.platform] ?? PLATFORMS.wince;
+    if (!(await hasSource(root, source))) throw new Error(`There is no C file in ${source}. A ${system} program needs one with ${main} in it. New projects for the ${device.shortName} start with one.`);
     const folder = `build/${id}`;
     await project.resolveInside(root, folder);
-    // The name goes into file names and the build scripts, so keep it plain.
-    const name = (await project.info(root)).name.replace(/[^A-Za-z0-9 _-]/g, '').replace(/ +/g, ' ').slice(0, 40).trim() || 'App';
+    const name = await project.programName(root);
     const { arch, version, platform } = device.build;
     const began = Date.now();
-    const { code, output } = await run('build.sh', [root, name, id, arch, version, platform], BUILD_LIMIT);
+    const { code, output } = await run('build.sh', [root, name, id, arch, version, platform, ...(platform === 'palmos' ? [await project.palmCreator(root)] : [])], BUILD_LIMIT);
     if (code === 3) return { ok: false, device: id, needs_setup: true, problems: [], files: [], log: '' };
     if (!output.includes('SB-STARTED')) throw new Error(`Ubuntu in WSL did not start. ${output.trim().slice(0, 300)}`);
     const files = [];
     if (code === 0) {
-      for (const file of [`${folder}/${name}.exe`, `${folder}/${name}.cab`]) {
+      for (const file of outputs.map((kind) => `${folder}/${name}.${kind}`)) {
         files.push({ path: file, bytes: (await fs.stat(path.join(root, file))).size });
       }
     }

@@ -36,6 +36,15 @@ export function agentTools(app) {
     return open ?? app.loadFile(path);
   };
 
+  const buildWith = async (action, device) => {
+    needProject();
+    const unsaved = app.files().filter(app.isUnsaved).map((file) => file.path);
+    if (unsaved.length) throw new Error(`Unsaved changes in ${unsaved.join(', ')}. Save them first, so the build includes them.`);
+    const result = await action(device);
+    if (result.needs_setup) throw new Error('The build tools are not installed. Ask the user to choose Tools > Set up build tools.');
+    return result;
+  };
+
   return {
     get_state: () => app.state(),
     list_devices: () => devices.map(({ icon, ...device }) => device),
@@ -115,13 +124,27 @@ export function agentTools(app) {
       return { deleted: name };
     },
 
-    build: async ({ device }) => {
+    build: ({ device }) => buildWith(app.build, device),
+    run: async ({ device }) => {
       needProject();
-      const unsaved = app.files().filter(app.isUnsaved).map((file) => file.path);
-      if (unsaved.length) throw new Error(`Unsaved changes in ${unsaved.join(', ')}. Save them first, so the build includes them.`);
-      const result = await app.build(device);
-      if (result.needs_setup) throw new Error('The build tools are not installed. Ask the user to choose Tools > Set up build tools.');
-      return result;
+      if (!(await call('emulator:ready', device))) throw new Error('The emulator for this device is not set up. Ask the user to open the device\'s tab and choose Tools > Set up emulator.');
+      return buildWith(app.run, device);
+    },
+    stop: async () => {
+      await call('emulator:stop');
+      return { stopped: true };
+    },
+    device_tap: async (where) => {
+      await call('emulator:tap', where);
+      return where;
+    },
+    device_type: async ({ text }) => {
+      await call('emulator:type', text);
+      return { typed: text };
+    },
+    device_key: async ({ key }) => {
+      await call('emulator:key', key);
+      return { pressed: key };
     },
 
     open_file: async ({ path, line }) => {

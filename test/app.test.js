@@ -25,7 +25,7 @@ async function until(check, what, tries = 40) {
 test('the window', { timeout: 60000 }, async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-app-'));
   const launch = async () => {
-    const app = await _electron.launch({ executablePath: require('electron'), args: [path.join(__dirname, '..'), `--user-data-dir=${path.join(dir, 'user')}`], env: { ...process.env, SB_AGENT_DIR: path.join(dir, 'agent') } });
+    const app = await _electron.launch({ executablePath: require('electron'), args: [path.join(__dirname, '..'), `--user-data-dir=${path.join(dir, 'user')}`], env: { ...process.env, SB_AGENT_DIR: path.join(dir, 'agent'), SB_CERF: '' } });
     const page = await app.firstWindow();
     page.setDefaultTimeout(8000);
     page.on('pageerror', (error) => problems.push(error.message));
@@ -166,6 +166,12 @@ test('the window', { timeout: 60000 }, async (t) => {
     assert.equal(await page.locator('.squiggly-error').count(), 0);
     assert.ok(fs.existsSync(path.join(root, 'build/axim-x50v/Hello.exe')));
     await shot('7-build-ok');
+    // Run asks for the emulator first. test/agent.test.js runs a program for real.
+    await answer(app, 1);
+    await page.locator('#run').click();
+    await until(async () => (await asked(app)).length === 1, 'asked about the emulator');
+    assert.deepEqual(await asked(app), ['Set up the emulator?']);
+    assert.match(await title.textContent(), /^Built for/);
     // The tools are already there, so this only checks the menu, the question and the message.
     await answer(app, 0);
     await command(app, 'setup-build');

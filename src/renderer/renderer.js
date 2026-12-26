@@ -6,13 +6,14 @@ import devices from '../devices.json';
 import { agentTools } from './agent.js';
 
 const $ = (id) => document.getElementById(id);
-const { call, onAgent, onCommand, onChanged } = window.sb;
+const { call, onAgent, onCommand, onChanged, onEmulator } = window.sb;
 const TAB_COLORS = ['red', 'amber', 'violet', 'blue'];
 
 let project = null;
 let active = null;
 let deviceId = null;
 let building = false;
+let running = null;
 let lastBuild = null;
 let files = [];
 let nextId = 1;
@@ -536,7 +537,18 @@ function showDevice() {
   if (project && device.build) {
     const button = el('button', { type: 'button', id: 'build-run', className: 'primary', textContent: building ? 'Building...' : 'Build', disabled: building });
     button.onclick = attempt(() => saveAndBuild(device.id));
-    parts.push(button);
+    const row = el('div', { className: 'device-actions' }, button);
+    if (device.run) {
+      const run = el('button', { type: 'button', id: 'run', textContent: 'Run', disabled: building });
+      run.onclick = attempt(() => saveAndRun(device.id));
+      row.append(run);
+    }
+    if (running?.device === device.id) {
+      const stop = el('button', { type: 'button', id: 'stop', textContent: 'Stop', disabled: building });
+      stop.onclick = attempt(stopProgram);
+      row.append(stop);
+    }
+    parts.push(row);
   }
   parts.push(screen, list);
   if (!device.build) parts.push(el('p', { className: 'note', textContent: 'SB Editor cannot build for this device yet.' }));
@@ -595,12 +607,12 @@ function problemRow({ path, line, column, severity, message }) {
   return el('li', {}, button);
 }
 
-// Shows a build's result, or just a title, or hides the panel when given neither.
+// Shows a build's result under the title, or its own. Hides the panel when given neither.
 function showBuild(result, title = '') {
   lastBuild = result;
   showMarkers();
   $('build').hidden = !result && !title;
-  $('build-title').textContent = result ? buildTitle(result) : title;
+  $('build-title').textContent = title || (result ? buildTitle(result) : '');
   $('build-setup').hidden = !result?.needs_setup;
   $('build-reveal').hidden = !result?.ok;
   $('build-close').hidden = building;
@@ -636,16 +648,66 @@ async function whileBuilding(title, action) {
 
 const build = (id) => whileBuilding(`Building for ${shortName(id)}...`, () => call('build:run', id));
 
+// Builds, then starts the program in the emulator.
+async function run(id) {
+  let started = null;
+  const result = await whileBuilding(`Building for ${shortName(id)}...`, async () => {
+    const built = await call('build:run', id);
+    if (!built.ok) return built;
+    showBuild(null, `Starting the emulated ${shortName(id)}...`);
+    try {
+      started = await call('emulator:run', id);
+    } finally {
+      // After a failed start the device can still be open, and then Stop closes it.
+      running = await call('emulator:status');
+    }
+    return built;
+  });
+  if (!started) return { ...result, running: null };
+  if (lastBuild === result) showBuild(result, `${started.program} is running on the emulated ${shortName(id)}`);
+  return { ...result, running: started };
+}
+
+async function saveAndRun(id) {
+  if (!(await call('emulator:ready', id)) && !(await setupEmulator(id))) return;
+  if (await saveAll()) await run(id);
+}
+
+// The device a menu command is for: the one on screen, or else the project's first that can do it.
+function deviceFor(ability, verb) {
+  const able = devices.filter((device) => device[ability]);
+  const device = able.find((other) => other.id === deviceId) ?? able.find((other) => project?.devices.includes(other.id));
+  if (!device) throw new Error(`SB Editor can only ${verb} the ${able.map((other) => other.shortName).join(' and the ')} so far. Open the tab of one of them first.`);
+  return device.id;
+}
+
+async function runCommand() {
+  if (!project) throw new Error('Open a project first.');
+  await saveAndRun(deviceFor('run', 'run programs for'));
+}
+
+const stopProgram = () => call('emulator:stop');
+
+async function setupEmulator(id) {
+  const names = await call('emulator:setup', id);
+  if (names && !building) showBuild(null, `The emulator is ready for the ${names.join(', ')}.`);
+  return names;
+}
+
+// Tells the panel that the emulated device closed.
+onEmulator((status) => {
+  running = status;
+  if (!building && lastBuild) showBuild(lastBuild);
+  showDevice();
+});
+
 async function saveAndBuild(id) {
   if (await saveAll()) await build(id);
 }
 
 async function buildCommand() {
   if (!project) throw new Error('Open a project first.');
-  const ready = devices.filter((device) => device.build);
-  const device = ready.find((other) => other.id === deviceId) ?? ready.find((other) => project.devices.includes(other.id));
-  if (!device) throw new Error(`SB Editor can only build for the ${ready.map((other) => other.shortName).join(', ')} so far. Turn it on for this project.`);
-  await saveAndBuild(device.id);
+  await saveAndBuild(deviceFor('build', 'build for'));
 }
 
 async function setupBuild() {
@@ -681,6 +743,9 @@ const commands = {
   'close-file': () => closeFile(active),
   build: buildCommand,
   'setup-build': setupBuild,
+  run: runCommand,
+  stop: stopProgram,
+  'setup-emulator': () => setupEmulator(deviceFor('run', 'run programs for')),
   undo: undoAction('undo'),
   redo: undoAction('redo'),
   find: editorAction('actions.find'),
@@ -713,6 +778,7 @@ async function state() {
     },
     device_panel: deviceId,
     last_build: lastBuild && { device: lastBuild.device, ok: lastBuild.ok, problems: lastBuild.problems },
+    running: await call('emulator:status'),
     open_dialog: document.querySelector('dialog[open] h2')?.textContent ?? null,
     theme: await call('theme:get'),
   };
@@ -724,7 +790,7 @@ const tools = agentTools({
   files: () => files,
   active: () => active,
   loadFile, openFile, syncFile, save, dropFiles, showTree, moveEntry, removeEntry,
-  showProject, refreshProject, setProjectDevice, pickDevice, goToLine, build,
+  showProject, refreshProject, setProjectDevice, pickDevice, goToLine, build, run,
 });
 
 // One request at a time, so two edits never mix.

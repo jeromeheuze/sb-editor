@@ -7,11 +7,19 @@ const os = require('node:os');
 const path = require('node:path');
 const readline = require('node:readline');
 const { spawn } = require('node:child_process');
+const palm = require('../src/main/palm');
 const definitions = require('../src/agent-tools');
 
-test('an AI can use the whole editor', { timeout: 60000 }, async (t) => {
+test('an AI can use the whole editor', { timeout: 180000 }, async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-agent-'));
   const linkFile = path.join(dir, 'agent', 'agent.json');
+  // SB_PALM_ROMS is a folder with the two Tungsten E2 files.
+  const roms = process.env.SB_PALM_ROMS;
+  if (roms) {
+    await palm.install(path.join(dir, 'user'));
+    const files = fs.readdirSync(roms).filter((name) => /Tungsten-E2_(nor|nand)/.test(name)).map((name) => path.join(roms, name));
+    fs.writeFileSync(path.join(dir, 'user', 'settings.json'), JSON.stringify({ palm: await palm.findRoms(files) }));
+  }
   const mcp = spawn(process.execPath, [path.join(__dirname, '..', 'mcp.js')], {
     env: { ...process.env, SB_AGENT_DIR: path.join(dir, 'agent'), SB_USER_DATA: path.join(dir, 'user') },
     stdio: ['pipe', 'pipe', 'inherit'],
@@ -105,6 +113,72 @@ test('an AI can use the whole editor', { timeout: 60000 }, async (t) => {
     assert.match(broken.problems[0].message, /laps/);
     assert.equal((await use('get_state')).last_build.problems.length, broken.problems.length);
     await use('edit_file', { path: 'src/app.c', old_text: 'laps = 0;', new_text: 'taps = 0;' });
+  });
+
+  await t.test('runs', async (t) => {
+    if (!process.env.SB_CERF) {
+      await refuse('run', { device: 'axim-x50v' }, /Set up emulator/);
+      for (const [name, args] of [['stop', {}], ['device_screen', {}], ['device_tap', { x: 1, y: 1 }], ['device_type', { text: 'a' }], ['device_key', { key: 'enter' }]]) {
+        await refuse(name, args, /No program is running/);
+      }
+      return t.skip('SB_CERF is not set');
+    }
+    const picture = async () => (await use('device_screen')).data;
+    const pause = () => new Promise((resolve) => setTimeout(resolve, 500));
+    assert.equal((await use('run', { device: 'axim-x50v' })).running.program, 'Pet.exe');
+    assert.equal((await use('get_state')).running.device, 'axim-x50v');
+    const before = await picture();
+    await use('device_tap', { x: 200, y: 200 });
+    await pause();
+    const after = await picture();
+    assert.notEqual(after, before, 'the program counted the tap');
+    if (process.env.SB_SHOTS) {
+      fs.writeFileSync(path.join(process.env.SB_SHOTS, '8-device.png'), Buffer.from(after, 'base64'));
+      fs.writeFileSync(path.join(process.env.SB_SHOTS, '9-running.png'), Buffer.from((await use('screenshot')).data, 'base64'));
+    }
+    await use('device_type', { text: 'Hi 1' });
+    await use('device_key', { key: 'enter' });
+    await use('device_tap', { x: 100, y: 200, to_x: 300, to_y: 400 });
+    await refuse('device_tap', { x: 480, y: 0 }, /outside/);
+    await refuse('device_tap', { x: 1, y: 1, to_x: 5 }, /both/);
+    assert.ok((await use('build', { device: 'axim-x50v' })).ok, 'builds while the program runs');
+    await use('stop');
+    assert.equal((await use('get_state')).running, null);
+  });
+
+  await t.test('runs on a Palm', async (t) => {
+    await refuse('build', { device: 'tungsten-e2' }, /src\/palm|not installed|Ubuntu/);
+    if (!roms) {
+      await refuse('run', { device: 'tungsten-e2' }, /Set up emulator/);
+      return t.skip('SB_PALM_ROMS is not set');
+    }
+    const parent = path.join(dir, 'palm');
+    fs.mkdirSync(parent);
+    await use('create_project', { parent, name: 'Pet', devices: ['tungsten-e2', 'axim-x50v'] });
+    assert.equal((await use('run', { device: 'tungsten-e2' })).running.program, 'Pet.prc');
+    const picture = async () => (await use('device_screen')).data;
+    const save = async (name) => { if (process.env.SB_SHOTS) fs.writeFileSync(path.join(process.env.SB_SHOTS, name), Buffer.from(await picture(), 'base64')); };
+    const before = await picture();
+    assert.equal(await picture(), before, 'the screen stays the same without a tap');
+    for (const x of [100, 200, 250]) await use('device_tap', { x, y: 200 });
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    assert.notEqual(await picture(), before, 'the program counted the taps');
+    await save('p1-palm.png');
+    await refuse('device_type', { text: 'a' }, /does not work/);
+    await refuse('device_key', { key: 'tab' }, /no "tab" key/);
+    await refuse('device_tap', { x: 322, y: 0 }, /outside/);
+    await use('device_tap', { x: 28, y: 350 });
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+    await save('p2-home.png');
+    await use('device_key', { key: 'down' });
+    await use('device_tap', { x: 60, y: 100, to_x: 200, to_y: 200 });
+    await save('p3-down.png');
+    // Running again replaces the program, and running on another device closes this one.
+    await use('run', { device: 'tungsten-e2' });
+    if (process.env.SB_CERF) assert.equal((await use('run', { device: 'axim-x50v' })).running.program, 'Pet.exe');
+    await use('stop');
+    assert.equal((await use('get_state')).running, null);
+    await use('open_project', { folder: root });
   });
 
   await t.test('creates, moves and shows files', async () => {

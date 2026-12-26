@@ -11,7 +11,8 @@ const link = require('./src/agent-link');
 const VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 const GUIDE = `SB Editor is a code editor for vintage PDAs and keyboard handhelds. The user is watching the same window.
 Call get_state first. Change files with edit_file and write_file, so the user sees the change and can undo it.
-Never discard the user's unsaved changes without asking them. Use build to check that your changes compile. It does not run the program, so never claim that it runs.`;
+Never discard the user's unsaved changes without asking them. Use build to check that your changes compile. Building does not run the program.
+Use run to start it on an emulated device, then device_screen and device_tap to check that it works. Never claim that it works without that.`;
 
 function request(tool, args) {
   return new Promise((resolve, reject) => {

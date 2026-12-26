@@ -2,8 +2,10 @@
 const devices = require('./devices.json');
 
 const ids = devices.map((device) => device.id);
+const runnable = devices.filter((device) => device.run).map((device) => device.id);
 const buildable = devices.filter((device) => device.build).map((device) => device.id);
 const path = { type: 'string', description: 'Path inside the project, such as src/app.c' };
+const spot = (description) => ({ type: 'integer', minimum: 0, description });
 const flag = (description) => ({ type: 'boolean', description });
 
 function tool(name, description, properties = {}, required = [], hints = {}) {
@@ -48,7 +50,20 @@ module.exports = [
     discard_unsaved: flag("Throw away the user's unsaved changes. Ask the user first."),
   }, ['path'], destructive),
 
-  tool('build', 'Build the project from the files on disk. Returns errors and warnings with file and line, and the .exe and .cab when it works. Takes about 10 seconds. It does not run the program.', { device: { type: 'string', enum: buildable } }, ['device']),
+  tool('build', 'Build the project from the files on disk. Returns errors and warnings with file and line, and the .exe and .cab, or the .prc, when it works. Takes about 10 seconds. It does not run the program: use run for that.', { device: { type: 'string', enum: buildable } }, ['device']),
+
+  tool('run', 'Build the project, then start it on an emulated device. Replaces the program that was running. Takes about 20 seconds. It returns once the program has started, so look at device_screen to see whether it works.', { device: { type: 'string', enum: runnable } }, ['device']),
+  tool('stop', 'Close the emulated device and the program on it.', {}, []),
+  tool('device_screen', 'A picture of the emulated device\'s screen, at its real size. Its pixels are the coordinates for device_tap. On a Palm it also shows the writing area and the buttons below the screen, and you can tap those too. The house is Home.', {}, [], readOnly),
+  tool('device_tap', 'Tap the emulated screen with the stylus. Give to_x and to_y to drag instead.', {
+    x: spot('Pixels from the left'),
+    y: spot('Pixels from the top'),
+    hold: flag('Tap and hold, which opens a menu in many programs'),
+    to_x: spot('Where a drag ends'),
+    to_y: spot('Where a drag ends'),
+  }, ['x', 'y']),
+  tool('device_type', 'Type text on the emulated device, at most 60 characters. A program gets no keys until it has been tapped once. Not available on a Palm.', { text: { type: 'string' } }, ['text']),
+  tool('device_key', 'Press one key on the emulated device. On Windows CE, a program gets no keys until it has been tapped once. A Palm only has up, down, left, right and enter, which is the middle of the navigator.', { key: { type: 'string', enum: ['enter', 'escape', 'backspace', 'tab', 'space', 'up', 'down', 'left', 'right'] } }, ['key']),
 
   tool('open_file', 'Show a file to the user, at a line if given.', { path, line: { type: 'integer', minimum: 1 } }, ['path']),
   tool('save', 'Save one file, or every unsaved file when no path is given.', {
